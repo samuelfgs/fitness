@@ -1,7 +1,7 @@
 "use client";
 
 import React from 'react';
-import { AreaChart, Area, XAxis, Tooltip, ResponsiveContainer, YAxis, LabelList } from 'recharts';
+import { AreaChart, Area, XAxis, Tooltip, ResponsiveContainer, YAxis, LabelList, CartesianGrid } from 'recharts';
 import { format } from 'date-fns';
 import { WeightMeasurement } from '@/lib/db/schema';
 
@@ -33,7 +33,7 @@ export default function WeightEvolutionChart({ weights }: WeightEvolutionChartPr
 
   if (chartData.length < 2) {
     return (
-      <div className="h-64 bg-card rounded-[2rem] border border-border flex flex-col items-center justify-center mb-8 shadow-sm p-6 text-center">
+      <div className="h-[80vh] max-h-[500px] bg-card rounded-[2rem] border border-border flex flex-col items-center justify-center mb-8 shadow-sm p-6 text-center">
         <p className="text-muted-foreground font-bold">Adicione pelo menos 2 registros para ver o gráfico.</p>
       </div>
     );
@@ -47,11 +47,16 @@ export default function WeightEvolutionChart({ weights }: WeightEvolutionChartPr
   const minWeight = Math.min(...weightValues);
   const maxWeight = Math.max(...weightValues);
   
-  const domainMin = Math.floor((minWeight - 20) / 10) * 10;
+  const domainMin = Math.floor((minWeight - 10) / 10) * 10;
   const domainMax = Math.ceil((maxWeight) / 10) * 10;
 
+  const ticks = [];
+  for (let i = domainMin; i <= domainMax; i += 5) {
+    ticks.push(i);
+  }
+
   return (
-    <div className="h-64 bg-card rounded-[2rem] border border-border mb-8 shadow-sm p-4 overflow-hidden outline-none focus:outline-none [&_*]:outline-none">
+    <div className="h-[80vh] max-h-[500px] bg-card rounded-[2rem] border border-border mb-8 shadow-sm p-4 overflow-hidden outline-none focus:outline-none [&_*]:outline-none">
       <ResponsiveContainer width="100%" height="100%">
         <AreaChart 
           data={chartData} 
@@ -60,6 +65,7 @@ export default function WeightEvolutionChart({ weights }: WeightEvolutionChartPr
           style={{ outline: 'none' }}
           tabIndex={-1}
         >
+          <CartesianGrid strokeDasharray="3 3" stroke="#3f3f46" opacity={0.5} />
           <defs>
             <linearGradient id="colorWeight" x1="0" y1="0" x2="0" y2="1">
               <stop offset="5%" stopColor="#22c55e" stopOpacity={0.2}/>
@@ -79,6 +85,7 @@ export default function WeightEvolutionChart({ weights }: WeightEvolutionChartPr
             tickLine={false}
             tick={{fontSize: 10, fill: '#a1a1aa', fontWeight: 'bold'}}
             domain={[domainMin, domainMax]}
+            ticks={ticks}
             width={35}
             allowDecimals={false}
           />
