@@ -12,11 +12,20 @@ interface WeightEvolutionChartProps {
 export default function WeightEvolutionChart({ weights }: WeightEvolutionChartProps) {
   const sortedWeights = [...weights].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
   
-  const chartData = sortedWeights.map(w => ({
-    date: format(new Date(w.date), 'dd/MM'),
-    weight: (w.weight ?? 0) / 1000 as number | null,
-    isRealData: true
-  }));
+  const chartData = sortedWeights.map((w, index) => {
+    const weight = (w.weight ?? 0) / 1000;
+    
+    // Calculate 7-day moving average
+    const last7Days = sortedWeights.slice(Math.max(0, index - 6), index + 1);
+    const avgWeight = last7Days.reduce((acc, curr) => acc + (curr.weight ?? 0), 0) / last7Days.length / 1000;
+
+    return {
+      date: format(new Date(w.date), 'dd/MM'),
+      weight: weight as number | null,
+      avgWeight: avgWeight as number | null,
+      isRealData: true
+    };
+  });
 
   // Add a padding point one day before the first measurement
   if (sortedWeights.length > 0) {
@@ -27,6 +36,7 @@ export default function WeightEvolutionChart({ weights }: WeightEvolutionChartPr
     chartData.unshift({
       date: format(paddingDate, 'dd/MM'),
       weight: null,
+      avgWeight: null,
       isRealData: false
     });
   }
@@ -71,6 +81,10 @@ export default function WeightEvolutionChart({ weights }: WeightEvolutionChartPr
               <stop offset="5%" stopColor="#22c55e" stopOpacity={0.2}/>
               <stop offset="95%" stopColor="#22c55e" stopOpacity={0}/>
             </linearGradient>
+            <linearGradient id="colorAvg" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.2}/>
+              <stop offset="95%" stopColor="#3b82f6" stopOpacity={0}/>
+            </linearGradient>
           </defs>
           <XAxis 
             dataKey="date" 
@@ -98,9 +112,23 @@ export default function WeightEvolutionChart({ weights }: WeightEvolutionChartPr
                 fontWeight: 'bold',
                 fontSize: '12px'
             }}
-            itemStyle={{color: '#22c55e', fontWeight: 'bold'}}
+            itemStyle={{fontWeight: 'bold'}}
             labelStyle={{color: '#fafafa', marginBottom: '4px'}}
-            formatter={(value: number) => [`${value.toFixed(1)} kg`, 'Peso']}
+            formatter={(value: number, name: string) => {
+              const label = name === 'weight' ? 'Peso' : 'Média (7d)';
+              return [`${value.toFixed(1)} kg`, label];
+            }}
+          />
+          <Area 
+            type="monotone" 
+            dataKey="avgWeight" 
+            stroke="#3b82f6" 
+            strokeWidth={3} 
+            strokeDasharray="5 5"
+            fillOpacity={1} 
+            fill="url(#colorAvg)" 
+            animationDuration={1500}
+            connectNulls={false}
           />
           <Area 
             type="monotone" 
