@@ -1,15 +1,23 @@
-'use server';
+"use server";
 
 import { db } from "@/lib/db";
 import { weightMeasurements, profiles } from "@/lib/db/schema";
 import { createClient } from "@/lib/supabase/server";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { cookies } from "next/headers";
+import {
+  formatDateKey,
+  getValidTimezone,
+  localDateTimeToUTC,
+} from "@/lib/utils";
 
 export async function logWeight(formData: FormData) {
   const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
 
   if (!user) {
     throw new Error("Unauthorized");
@@ -19,43 +27,88 @@ export async function logWeight(formData: FormData) {
   if (!weightRaw) return;
 
   const weightInKg = parseFloat(weightRaw as string);
+  if (!Number.isFinite(weightInKg) || weightInKg <= 0 || weightInKg > 400) {
+    throw new Error("Peso inválido.");
+  }
   const weightInGrams = Math.round(weightInKg * 1000);
+
+  const cookieStore = await cookies();
+  const timezone = getValidTimezone(cookieStore.get("user-timezone")?.value);
+  const dateRaw = formData.get("date");
+  const todayKey = formatDateKey(new Date(), timezone);
+
+  let logDate = new Date();
+  if (
+    typeof dateRaw === "string" &&
+    /^\d{4}-\d{2}-\d{2}$/.test(dateRaw) &&
+    dateRaw !== todayKey
+  ) {
+    logDate = localDateTimeToUTC(dateRaw, "12:00", timezone);
+  }
 
   await db.insert(weightMeasurements).values({
     userId: user.id,
     weight: weightInGrams,
-    date: new Date(),
+    date: logDate,
   });
 
   revalidatePath("/dashboard");
   revalidatePath("/weight");
+  revalidatePath("/calendar");
+  revalidatePath("/stats");
   redirect("/weight");
 }
 
 export async function setAsReference(id: string) {
   const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
 
   if (!user) {
     throw new Error("Unauthorized");
   }
 
-  // First, unset all other references for this user
-  await db.update(weightMeasurements)
+  await db
+    .update(weightMeasurements)
     .set({ isReference: false })
     .where(eq(weightMeasurements.userId, user.id));
 
-  // Then set the new one
-  await db.update(weightMeasurements)
+  await db
+    .update(weightMeasurements)
     .set({ isReference: true })
-    .where(eq(weightMeasurements.id, id));
+    .where(
+      and(eq(weightMeasurements.id, id), eq(weightMeasurements.userId, user.id))
+    );
 
-  // Update profile to use 'selected' as the reference type
-  await db.update(profiles)
-    .set({ weightReference: 'selected' })
+  await db
+    .update(profiles)
+    .set({ weightReference: "selected" })
     .where(eq(profiles.id, user.id));
 
   revalidatePath("/dashboard");
   revalidatePath("/weight");
   revalidatePath("/profile");
+}
+
+export async function deleteWeight(id: string) {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    throw new Error("Unauthorized");
+  }
+
+  await db
+    .delete(weightMeasurements)
+    .where(
+      and(eq(weightMeasurements.id, id), eq(weightMeasurements.userId, user.id))
+    );
+
+  revalidatePath("/dashboard");
+  revalidatePath("/weight");
+  revalidatePath("/calendar");
+  revalidatePath("/stats");
 }

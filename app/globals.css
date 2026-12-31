@@ -44,6 +44,7 @@
   The default root variables are set to the DARK theme values.
 */
 :root {
+  color-scheme: dark;
   --background: 240 10% 3.9%;
   --foreground: 0 0% 98%;
 

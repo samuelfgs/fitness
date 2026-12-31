@@ -1,13 +1,13 @@
 export enum ActivityType {
-  Running = 'running',
-  Cycling = 'cycling',
-  Weightlifting = 'weightlifting',
-  Yoga = 'yoga',
-  Swimming = 'swimming',
-  HIIT = 'hiit',
-  Walking = 'walking',
-  Tennis = 'tennis',
-  Other = 'other'
+  Running = "running",
+  Cycling = "cycling",
+  Weightlifting = "weightlifting",
+  Yoga = "yoga",
+  Swimming = "swimming",
+  HIIT = "hiit",
+  Walking = "walking",
+  Tennis = "tennis",
+  Other = "other",
 }
 
 export interface Activity {
@@ -18,12 +18,32 @@ export interface Activity {
   caloriesBurned?: number;
   date: string; // ISO String
   notes?: string;
+  description?: string | null;
+  details?: Record<string, unknown> | null;
 }
 
 export interface WeightEntry {
   id: string;
   weight: number;
   date: string; // ISO String
+}
+
+export interface FoodItemData {
+  name: string;
+  quantity: string;
+  calories: number;
+  protein: number;
+  carbs: number;
+  fat: number;
+}
+
+export interface ParsedMealData {
+  mealName: string;
+  items: FoodItemData[];
+  totalCalories: number;
+  totalProtein: number;
+  totalCarbs: number;
+  totalFat: number;
 }
 
 export interface FoodLogEntry {
@@ -34,7 +54,7 @@ export interface FoodLogEntry {
   totalCarbs?: number;
   totalFat?: number;
   date: string; // ISO String
-  items: any[];
+  items: FoodItemData[];
 }
 
 export interface WaterLogEntry {
@@ -57,4 +77,9 @@ export interface DailyStats {
   activities: Activity[];
 }
 
-export type ViewState = 'dashboard' | 'log-activity' | 'log-weight' | 'calendar' | 'stats';
+export type ViewState =
+  | "dashboard"
+  | "log-activity"
+  | "log-weight"
+  | "calendar"
+  | "stats";

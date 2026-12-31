@@ -1,29 +1,57 @@
-import React from 'react';
-import { ArrowLeft, Plus, Calendar } from 'lucide-react';
-import Link from 'next/link';
-import { getAllProgressPhotos } from '@/app/actions/progress-photos';
+import React from "react";
+import { AlertCircle, ArrowLeft, Plus } from "lucide-react";
+import Link from "next/link";
+import { getAllProgressPhotos } from "@/app/actions/progress-photos";
+import { ProgressGallery } from "@/components/ProgressGallery";
+import { cookies } from "next/headers";
+import { getValidTimezone } from "@/lib/utils";
 
-export default async function ProgressPage() {
+interface ProgressPageProps {
+  searchParams: Promise<{ error?: string }>;
+}
+
+export default async function ProgressPage({ searchParams }: ProgressPageProps) {
+  const params = await searchParams;
+  const cookieStore = await cookies();
+  const timezone = getValidTimezone(cookieStore.get("user-timezone")?.value);
   const photos = await getAllProgressPhotos();
 
   return (
-    <div className="min-h-screen flex flex-col bg-background pb-32">
+    <div className="min-h-screen flex flex-col bg-background pb-24">
       <div className="px-6 py-6 border-b border-border flex items-center justify-between">
-        <Link href="/dashboard" className="p-2 -ml-2 text-foreground bg-muted rounded-xl hover:bg-muted/80 transition-colors">
+        <Link
+          href="/dashboard"
+          aria-label="Voltar"
+          className="p-2 -ml-2 text-foreground bg-muted rounded-xl hover:bg-muted/80 transition-colors"
+        >
           <ArrowLeft size={24} />
         </Link>
-        <h1 className="text-xl font-black text-foreground tracking-tight">Evolução Corporal</h1>
-        <Link href="/log/progress" className="p-2 -mr-2 text-primary bg-primary/10 rounded-xl hover:bg-primary/20 transition-colors">
+        <h1 className="text-xl font-black text-foreground tracking-tight">
+          Evolução Corporal
+        </h1>
+        <Link
+          href="/log/progress"
+          aria-label="Adicionar fotos"
+          className="p-2 -mr-2 text-primary bg-primary/10 rounded-xl hover:bg-primary/20 transition-colors"
+        >
           <Plus size={24} />
         </Link>
       </div>
 
-      <div className="flex-1 p-6 space-y-8">
-        {/* Debug: <p className="text-xs">Photos found: {photos.length}</p> */}
+      <div className="flex-1 p-6 space-y-6">
+        {params.error === "no_photos" && (
+          <div className="flex items-center gap-2 p-4 rounded-2xl bg-yellow-500/10 border border-yellow-500/20 text-yellow-400 text-sm font-bold">
+            <AlertCircle size={18} />
+            <span>Nenhuma foto válida foi enviada. Tente novamente.</span>
+          </div>
+        )}
+
         {photos.length === 0 ? (
           <div className="text-center py-12 bg-card rounded-[2rem] border-2 border-dashed border-border">
-            <p className="text-muted-foreground font-bold mb-4">Nenhuma foto registrada.</p>
-            <Link 
+            <p className="text-muted-foreground font-bold mb-4">
+              Nenhuma foto registrada.
+            </p>
+            <Link
               href="/log/progress"
               className="text-primary font-black text-sm bg-primary/10 px-6 py-3 rounded-2xl inline-block active:scale-95 transition-all hover:bg-primary/20"
             >
@@ -31,49 +59,7 @@ export default async function ProgressPage() {
             </Link>
           </div>
         ) : (
-          <div className="space-y-6">
-            {photos.map((entry) => (
-              <div key={entry.id} className="bg-card rounded-[2rem] border border-border overflow-hidden shadow-sm">
-                <div className="px-6 py-4 border-b border-border/50 bg-muted/30 flex items-center gap-2">
-                  <Calendar size={16} className="text-muted-foreground" />
-                  <span className="font-black text-foreground text-sm uppercase tracking-wider">
-                    {new Date(entry.date).toLocaleDateString('pt-BR', { 
-                      day: 'numeric', 
-                      month: 'long', 
-                      year: 'numeric' 
-                    })}
-                  </span>
-                </div>
-                
-                <div className="p-4 grid grid-cols-2 gap-2">
-                  {entry.frontUrl && (
-                    <div className="space-y-1">
-                      <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest pl-1">Frente</p>
-                      <img src={entry.frontUrl} alt="Frente" className="w-full aspect-[3/4] object-cover rounded-xl bg-muted" />
-                    </div>
-                  )}
-                  {entry.backUrl && (
-                    <div className="space-y-1">
-                      <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest pl-1">Costas</p>
-                      <img src={entry.backUrl} alt="Costas" className="w-full aspect-[3/4] object-cover rounded-xl bg-muted" />
-                    </div>
-                  )}
-                  {entry.sideLeftUrl && (
-                    <div className="space-y-1">
-                      <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest pl-1">Esq.</p>
-                      <img src={entry.sideLeftUrl} alt="Lado Esquerdo" className="w-full aspect-[3/4] object-cover rounded-xl bg-muted" />
-                    </div>
-                  )}
-                  {entry.sideRightUrl && (
-                    <div className="space-y-1">
-                      <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest pl-1">Dir.</p>
-                      <img src={entry.sideRightUrl} alt="Lado Direito" className="w-full aspect-[3/4] object-cover rounded-xl bg-muted" />
-                    </div>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
+          <ProgressGallery photos={photos} timezone={timezone} />
         )}
       </div>
     </div>

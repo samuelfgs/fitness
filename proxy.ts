@@ -1,36 +1,23 @@
-import { NextResponse, type NextRequest } from 'next/server'
-import { updateSession } from './lib/supabase/middleware'
-import { createClient } from './lib/supabase/server'
+import { NextResponse, type NextRequest } from "next/server";
+import { updateSession } from "./lib/supabase/middleware";
 
 export async function proxy(request: NextRequest) {
-  // First update session to refresh token if needed
-  const response = await updateSession(request)
-  
-  // Check if user is authenticated
-  const supabase = await createClient()
-  
-  const isAuthPage = request.nextUrl.pathname === '/' || request.nextUrl.pathname.startsWith('/auth')
+  const { response, user } = await updateSession(request);
 
-  if (!supabase) {
-    if (!isAuthPage) {
-      return NextResponse.redirect(new URL('/', request.url))
-    }
-    return response
-  }
+  const isAuthPage =
+    request.nextUrl.pathname === "/" ||
+    request.nextUrl.pathname.startsWith("/auth") ||
+    request.nextUrl.pathname === "/manifest.webmanifest";
 
-  const { data: { user } } = await supabase.auth.getUser()
-  
   if (!user && !isAuthPage) {
-    // Redirect unauthenticated users to home page
-    return NextResponse.redirect(new URL('/', request.url))
+    return NextResponse.redirect(new URL("/", request.url));
   }
 
-  if (user && request.nextUrl.pathname === '/') {
-    // Redirect authenticated users to dashboard if they try to access login page
-    return NextResponse.redirect(new URL('/dashboard', request.url))
+  if (user && request.nextUrl.pathname === "/") {
+    return NextResponse.redirect(new URL("/dashboard", request.url));
   }
 
-  return response
+  return response;
 }
 
 export const config = {
@@ -40,8 +27,8 @@ export const config = {
      * - _next/static (static files)
      * - _next/image (image optimization files)
      * - favicon.ico (favicon file)
-     * Feel free to modify this pattern to include more paths.
+     * - manifest.webmanifest (PWA manifest)
      */
-    '/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
+    "/((?!_next/static|_next/image|favicon.ico|manifest\\.webmanifest|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
   ],
-}
+};

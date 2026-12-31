@@ -2,16 +2,24 @@
 
 import { useState } from "react";
 import { Button } from "@/components/ui/Button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/Card";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/Card";
 import { Activity } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 
 export default function LoginPage() {
   const [isLoading, setIsLoading] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const supabase = createClient();
 
   const handleGoogleLogin = async () => {
     setIsLoading(true);
+    setErrorMessage(null);
     const { error } = await supabase.auth.signInWithOAuth({
       provider: "google",
       options: {
@@ -20,7 +28,7 @@ export default function LoginPage() {
     });
 
     if (error) {
-      alert(error.message);
+      setErrorMessage(error.message || "Erro ao iniciar login com Google.");
       setIsLoading(false);
     }
   };
@@ -34,20 +42,27 @@ export default function LoginPage() {
               <Activity className="h-8 w-8 text-primary-foreground" />
             </div>
           </div>
-          <CardTitle className="text-3xl font-black text-foreground">FitPulse AI</CardTitle>
+          <CardTitle className="text-3xl font-black text-foreground">
+            FitTrack
+          </CardTitle>
           <CardDescription className="text-muted-foreground font-medium">
-            Your personal fitness journey starts here.
+            Sua jornada fitness começa aqui.
           </CardDescription>
         </CardHeader>
-        <CardContent className="pb-10">
-          <Button 
-            variant="outline" 
+        <CardContent className="pb-10 space-y-4">
+          {errorMessage && (
+            <div className="p-3 rounded-xl bg-destructive/15 border border-destructive/30 text-sm font-medium text-red-400 text-center">
+              {errorMessage}
+            </div>
+          )}
+          <Button
+            variant="outline"
             className="w-full h-14 rounded-2xl font-bold text-lg shadow-sm transition-all active:scale-95 flex items-center justify-center gap-3"
             onClick={handleGoogleLogin}
             loading={isLoading}
           >
             {!isLoading && (
-              <svg className="h-5 w-5" viewBox="0 0 24 24">
+              <svg className="h-5 w-5" viewBox="0 0 24 24" aria-hidden="true">
                 <path
                   d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
                   fill="#4285F4"
@@ -66,7 +81,7 @@ export default function LoginPage() {
                 />
               </svg>
             )}
-            Continue with Google
+            Continuar com Google
           </Button>
         </CardContent>
       </Card>

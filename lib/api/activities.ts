@@ -8,7 +8,7 @@ export const getCachedActivities = unstable_cache(
   },
   ["activities-list"],
   {
-    revalidate: 1, // Set to 1 second to effectively bypass stale cache
+    revalidate: 3600,
     tags: ["activities"],
   }
 );
