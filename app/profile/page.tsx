@@ -2,6 +2,8 @@ import React from "react";
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 import { getProfile, updateProfile } from "@/app/actions/profile";
+import { getGarminConnectionStatus } from "@/app/actions/garmin";
+import { GarminSettingsCard } from "@/components/GarminSettingsCard";
 import BottomNav from "@/components/BottomNav";
 import {
   ArrowLeft,
@@ -36,7 +38,7 @@ export default async function ProfilePage({ searchParams }: ProfilePageProps) {
     return redirect("/");
   }
 
-  const [profile, latestWeightEntry] = await Promise.all([
+  const [profile, latestWeightEntry, garminStatus] = await Promise.all([
     getProfile(),
     db
       .select()
@@ -44,6 +46,7 @@ export default async function ProfilePage({ searchParams }: ProfilePageProps) {
       .where(eq(weightMeasurements.userId, user.id))
       .orderBy(desc(weightMeasurements.date))
       .limit(1),
+    getGarminConnectionStatus(),
   ]);
 
   const latestWeight = latestWeightEntry[0]?.weight ?? 70000;
@@ -74,7 +77,9 @@ export default async function ProfilePage({ searchParams }: ProfilePageProps) {
     await updateProfile({
       age,
       height,
-      desiredWeight: desiredWeightKg ? Math.round(desiredWeightKg * 1000) : undefined,
+      desiredWeight: desiredWeightKg
+        ? Math.round(desiredWeightKg * 1000)
+        : undefined,
       weightReference,
       kcalGoal,
       waterGoal,
@@ -105,6 +110,8 @@ export default async function ProfilePage({ searchParams }: ProfilePageProps) {
             <span>Perfil salvo com sucesso!</span>
           </div>
         )}
+
+        <GarminSettingsCard initialStatus={garminStatus} />
 
         <div className="bg-card p-6 rounded-[2rem] shadow-sm border border-border">
           <form action={handleSubmit} className="space-y-6">

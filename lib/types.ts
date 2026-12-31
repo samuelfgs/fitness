@@ -20,6 +20,10 @@ export interface Activity {
   notes?: string;
   description?: string | null;
   details?: Record<string, unknown> | null;
+  source?: string | null;
+  distanceMeters?: number | null;
+  avgHeartRate?: number | null;
+  maxHeartRate?: number | null;
 }
 
 export interface WeightEntry {

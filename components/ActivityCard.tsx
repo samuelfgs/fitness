@@ -5,7 +5,7 @@ import { Activity, ActivityType } from "@/lib/types";
 import { ACTIVITY_ICONS, ACTIVITY_COLORS } from "@/lib/constants";
 import { DEFAULT_TIMEZONE, formatDateBR, formatTimeBR } from "@/lib/utils";
 import { deleteWorkout } from "@/app/actions/workouts";
-import { Check, Loader2, Trash2, X } from "lucide-react";
+import { Check, Heart, Loader2, Route, Trash2, X } from "lucide-react";
 
 interface ActivityCardProps {
   activity: Activity;
@@ -39,6 +39,12 @@ const ActivityCard: React.FC<ActivityCardProps> = ({
       ? activity.details.type
       : null;
 
+  const isGarmin = activity.source === "garmin";
+  const hasDistance =
+    typeof activity.distanceMeters === "number" && activity.distanceMeters > 0;
+  const hasHr =
+    typeof activity.avgHeartRate === "number" && activity.avgHeartRate > 0;
+
   const handleConfirmDelete = () => {
     if (onDelete) {
       onDelete(activity.id);
@@ -64,10 +70,15 @@ const ActivityCard: React.FC<ActivityCardProps> = ({
             {Icon && <Icon size={24} />}
           </div>
           <div className="min-w-0">
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5 flex-wrap">
               <h3 className="font-bold text-card-foreground truncate">
                 {activity.name || activity.type}
               </h3>
+              {isGarmin && (
+                <span className="text-[9px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded-md bg-sky-500/15 text-sky-400 shrink-0">
+                  Garmin
+                </span>
+              )}
               {typeBadge && (
                 <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-lg bg-muted text-muted-foreground shrink-0">
                   {typeBadge}
@@ -133,6 +144,24 @@ const ActivityCard: React.FC<ActivityCardProps> = ({
           )}
         </div>
       </div>
+
+      {(hasDistance || hasHr) && (
+        <div className="mt-3 pt-2.5 border-t border-border/50 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-bold text-muted-foreground">
+          {hasDistance && (
+            <span className="inline-flex items-center gap-1">
+              <Route size={13} className="text-sky-400" />
+              {(activity.distanceMeters! / 1000).toFixed(2)} km
+            </span>
+          )}
+          {hasHr && (
+            <span className="inline-flex items-center gap-1">
+              <Heart size={13} className="text-rose-400" />
+              {activity.avgHeartRate} bpm
+              {activity.maxHeartRate ? ` (máx ${activity.maxHeartRate})` : ""}
+            </span>
+          )}
+        </div>
+      )}
 
       {activity.description && (
         <p className="mt-3 pt-3 border-t border-border/50 text-xs text-muted-foreground font-medium">

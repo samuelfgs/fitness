@@ -3,7 +3,7 @@ import { Activity, ActivityType } from "@/lib/types";
 import ActivityCard from "@/components/ActivityCard";
 import BottomNav from "@/components/BottomNav";
 import { UserAvatar } from "@/components/UserAvatar";
-import { QuickWaterButtons } from "@/components/QuickWaterButtons";
+import { GarminSyncControl } from "@/components/GarminSyncControl";
 import {
   TrendingUp,
   ArrowRight,
@@ -25,18 +25,152 @@ import {
   foodLogs,
   profiles,
   progressPhotos,
+  dailyHealthSummaries,
+  integrationConnections,
+  type DailyHealthSummary,
 } from "@/lib/db/schema";
+import { GARMIN_PROVIDER } from "@/lib/garmin/sync";
 import { desc, eq, and, gte, lte, asc } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
-import {
-  formatDateBR,
-  getTodayRange,
-  getValidTimezone,
-} from "@/lib/utils";
+import { formatDateBR, getTodayRange, getValidTimezone } from "@/lib/utils";
 import { differenceInDays } from "date-fns";
 
-const STEPS_GOAL = 10000;
+const DEFAULT_STEPS_GOAL = 10000;
+const AUTO_SYNC_STALE_MS = 15 * 60 * 1000;
+
+interface DashboardWorkoutRow {
+  id: string;
+  duration: number | null;
+  calories: number | null;
+  startedAt: Date | null;
+  description: string | null;
+  details: unknown;
+  activityName: string;
+  activitySlug: string;
+  source?: string | null;
+  distanceMeters?: number | null;
+  avgHeartRate?: number | null;
+  maxHeartRate?: number | null;
+}
+
+async function fetchTodaysWorkoutsSafe(
+  userId: string,
+  todayStart: Date,
+  todayEnd: Date
+): Promise<DashboardWorkoutRow[]> {
+  try {
+    return await db
+      .select({
+        id: workouts.id,
+        duration: workouts.duration,
+        calories: workouts.calories,
+        startedAt: workouts.startedAt,
+        description: workouts.description,
+        details: workouts.details,
+        source: workouts.source,
+        distanceMeters: workouts.distanceMeters,
+        avgHeartRate: workouts.avgHeartRate,
+        maxHeartRate: workouts.maxHeartRate,
+        activityName: activities.name,
+        activitySlug: activities.slug,
+      })
+      .from(workouts)
+      .innerJoin(activities, eq(workouts.activityId, activities.id))
+      .where(
+        and(
+          eq(workouts.userId, userId),
+          gte(workouts.startedAt, todayStart),
+          lte(workouts.startedAt, todayEnd)
+        )
+      )
+      .orderBy(desc(workouts.startedAt));
+  } catch {
+    // Graceful fallback before migration 0014 is applied
+    return await db
+      .select({
+        id: workouts.id,
+        duration: workouts.duration,
+        calories: workouts.calories,
+        startedAt: workouts.startedAt,
+        description: workouts.description,
+        details: workouts.details,
+        activityName: activities.name,
+        activitySlug: activities.slug,
+      })
+      .from(workouts)
+      .innerJoin(activities, eq(workouts.activityId, activities.id))
+      .where(
+        and(
+          eq(workouts.userId, userId),
+          gte(workouts.startedAt, todayStart),
+          lte(workouts.startedAt, todayEnd)
+        )
+      )
+      .orderBy(desc(workouts.startedAt));
+  }
+}
+
+async function fetchGarminDashboardDataSafe(
+  userId: string,
+  todayKey: string
+): Promise<{
+  summary: DailyHealthSummary | null;
+  connected: boolean;
+  lastSyncAt: string | null;
+  lastError: string | null;
+  autoSyncDue: boolean;
+}> {
+  const hasEnvKey = Boolean(process.env.GARMIN_PERSONAL_API_KEY?.trim());
+  try {
+    const [summaryRows, connRows] = await Promise.all([
+      db
+        .select()
+        .from(dailyHealthSummaries)
+        .where(
+          and(
+            eq(dailyHealthSummaries.userId, userId),
+            eq(dailyHealthSummaries.localDate, todayKey)
+          )
+        )
+        .limit(1),
+      db
+        .select()
+        .from(integrationConnections)
+        .where(
+          and(
+            eq(integrationConnections.userId, userId),
+            eq(integrationConnections.provider, GARMIN_PROVIDER)
+          )
+        )
+        .limit(1),
+    ]);
+
+    const conn = connRows[0] || null;
+    const activeDb =
+      Boolean(conn?.apiKey?.trim()) && conn?.status !== "disconnected";
+
+  return {
+    summary: summaryRows[0] || null,
+    connected: activeDb || hasEnvKey,
+    lastSyncAt: conn?.lastSyncAt?.toISOString() ?? null,
+    lastError: conn?.lastError ?? null,
+    autoSyncDue:
+      (activeDb || hasEnvKey) &&
+      (!conn?.lastSyncAt ||
+        Date.now() - conn.lastSyncAt.getTime() > AUTO_SYNC_STALE_MS),
+  };
+} catch {
+  // Graceful fallback before migration 0014 is applied
+  return {
+    summary: null,
+    connected: false,
+    lastSyncAt: null,
+    lastError: null,
+    autoSyncDue: false,
+  };
+}
+}
 
 export default async function DashboardPage() {
   const supabase = await createClient();
@@ -59,7 +193,8 @@ export default async function DashboardPage() {
     throw new Error("Service unavailable. Please try again later.");
   }
 
-  const { start: todayStart, end: todayEnd } = getTodayRange(timezone);
+  const { start: todayStart, end: todayEnd, dateKey: todayKey } =
+    getTodayRange(timezone);
 
   const [
     latestWeights,
@@ -69,6 +204,7 @@ export default async function DashboardPage() {
     todaysFoodLogs,
     userProfile,
     latestProgressPhoto,
+    garminData,
   ] = await Promise.all([
     db
       .select()
@@ -77,27 +213,7 @@ export default async function DashboardPage() {
       .orderBy(desc(weightMeasurements.date))
       .limit(2),
 
-    db
-      .select({
-        id: workouts.id,
-        duration: workouts.duration,
-        calories: workouts.calories,
-        startedAt: workouts.startedAt,
-        description: workouts.description,
-        details: workouts.details,
-        activityName: activities.name,
-        activitySlug: activities.slug,
-      })
-      .from(workouts)
-      .innerJoin(activities, eq(workouts.activityId, activities.id))
-      .where(
-        and(
-          eq(workouts.userId, user.id),
-          gte(workouts.startedAt, todayStart),
-          lte(workouts.startedAt, todayEnd)
-        )
-      )
-      .orderBy(desc(workouts.startedAt)),
+    fetchTodaysWorkoutsSafe(user.id, todayStart, todayEnd),
 
     db
       .select()
@@ -141,18 +257,25 @@ export default async function DashboardPage() {
       .where(eq(progressPhotos.userId, user.id))
       .orderBy(desc(progressPhotos.date))
       .limit(1),
+
+    fetchGarminDashboardDataSafe(user.id, todayKey),
   ]);
 
   const profile = userProfile.length > 0 ? userProfile[0] : null;
+  const todayHealth = garminData.summary;
 
-  const lastPhoto = latestProgressPhoto.length > 0 ? latestProgressPhoto[0] : null;
+  const autoSyncDue = garminData.autoSyncDue;
+
+  const lastPhoto =
+    latestProgressPhoto.length > 0 ? latestProgressPhoto[0] : null;
   const daysSinceLastPhoto = lastPhoto
     ? differenceInDays(new Date(), new Date(lastPhoto.date))
     : Infinity;
   const isPhotoDue = !lastPhoto || daysSinceLastPhoto > 14;
 
   let referenceWeight: number | null = null;
-  const latestWeight = latestWeights.length > 0 ? latestWeights[0].weight : null;
+  const latestWeight =
+    latestWeights.length > 0 ? latestWeights[0].weight : null;
 
   if (profile?.weightReference === "starting") {
     const firstWeight = await db
@@ -183,9 +306,10 @@ export default async function DashboardPage() {
   const latestWeightKg = latestWeight ? latestWeight / 1000 : null;
   const referenceWeightKg = referenceWeight ? referenceWeight / 1000 : null;
   const weightDiff =
-    latestWeightKg && referenceWeightKg ? latestWeightKg - referenceWeightKg : 0;
+    latestWeightKg && referenceWeightKg
+      ? latestWeightKg - referenceWeightKg
+      : 0;
 
-  // Color diff based on direction toward desiredWeight (if configured)
   const wantsToGain =
     profile?.desiredWeight != null &&
     latestWeight != null &&
@@ -193,7 +317,12 @@ export default async function DashboardPage() {
   const isDiffGood = wantsToGain ? weightDiff >= 0 : weightDiff <= 0;
 
   const totalWater = todaysWaterLogs.reduce((acc, log) => acc + log.amount, 0);
-  const totalSteps = todaysStepsLogs.length > 0 ? todaysStepsLogs[0].count : 0;
+  const manualSteps = todaysStepsLogs.length > 0 ? todaysStepsLogs[0].count : 0;
+  const usingGarminSteps =
+    typeof todayHealth?.steps === "number" && todayHealth.steps >= 0;
+  const totalSteps = usingGarminSteps ? todayHealth!.steps! : manualSteps;
+  const stepsGoal = todayHealth?.stepsGoal || DEFAULT_STEPS_GOAL;
+
   const totalCalories = todaysFoodLogs.reduce(
     (acc, log) => acc + log.totalCalories,
     0
@@ -206,7 +335,10 @@ export default async function DashboardPage() {
     bmi = latestWeightKg / (heightMeters * heightMeters);
 
     if (bmi < 18.5) {
-      bmiCategory = { label: "Abaixo", color: "bg-yellow-500/10 text-yellow-500" };
+      bmiCategory = {
+        label: "Abaixo",
+        color: "bg-yellow-500/10 text-yellow-500",
+      };
     } else if (bmi < 25) {
       bmiCategory = { label: "Ideal", color: "bg-green-500/10 text-green-500" };
     } else if (bmi < 30) {
@@ -220,7 +352,8 @@ export default async function DashboardPage() {
   }
 
   const userName = user?.user_metadata?.full_name?.split(" ")[0] || "Atleta";
-  const userAvatar = (user?.user_metadata?.avatar_url as string | undefined) || null;
+  const userAvatar =
+    (user?.user_metadata?.avatar_url as string | undefined) || null;
 
   const mappedActivities: Activity[] = todaysWorkouts.map((w) => ({
     id: w.id,
@@ -231,11 +364,15 @@ export default async function DashboardPage() {
     date: w.startedAt?.toISOString() || new Date().toISOString(),
     description: w.description,
     details: (w.details as Record<string, unknown> | null) || null,
+    source: w.source ?? "manual",
+    distanceMeters: w.distanceMeters ?? null,
+    avgHeartRate: w.avgHeartRate ?? null,
+    maxHeartRate: w.maxHeartRate ?? null,
   }));
 
   return (
     <div className="min-h-screen bg-background pb-32">
-      <div className="max-w-md mx-auto pt-8 px-6 space-y-6">
+      <div className="max-w-md mx-auto pt-8 px-6 space-y-5">
         <header className="flex justify-between items-center">
           <div>
             <h1 className="text-3xl font-black text-foreground tracking-tight">
@@ -248,6 +385,14 @@ export default async function DashboardPage() {
           <UserAvatar userAvatar={userAvatar} userName={userName} />
         </header>
 
+        {garminData.connected && (
+          <GarminSyncControl
+            lastSyncAt={garminData.lastSyncAt}
+            autoSyncDue={autoSyncDue}
+            lastError={garminData.lastError}
+          />
+        )}
+
         {isPhotoDue && (
           <Link
             href="/log/progress"
@@ -258,7 +403,9 @@ export default async function DashboardPage() {
                 <ImageIcon size={24} className="text-primary-foreground" />
               </div>
               <div>
-                <h3 className="text-lg font-black leading-tight">Hora da foto!</h3>
+                <h3 className="text-lg font-black leading-tight">
+                  Hora da foto!
+                </h3>
                 <p className="text-sm font-bold text-primary-foreground/75 leading-tight mt-0.5">
                   {lastPhoto
                     ? "Já se passaram 2 semanas."
@@ -395,38 +542,41 @@ export default async function DashboardPage() {
             </div>
           </Link>
 
-          <div className="bg-card p-5 rounded-[2rem] shadow-sm border border-border flex flex-col justify-between">
-            <Link href="/water" className="block active:scale-95 transition-all">
-              <div className="flex items-center space-x-2 mb-3 text-muted-foreground">
-                <Droplets size={18} className="text-blue-500" />
-                <span className="text-[10px] font-black uppercase tracking-widest">
-                  Água
-                </span>
+          <Link
+            href="/water"
+            className="bg-card p-5 rounded-[2rem] shadow-sm border border-border active:scale-95 transition-all"
+          >
+            <div className="flex items-center space-x-2 mb-3 text-muted-foreground">
+              <Droplets size={18} className="text-blue-500" />
+              <span className="text-[10px] font-black uppercase tracking-widest">
+                Água
+              </span>
+            </div>
+            <div className="flex items-baseline gap-1">
+              <span className="text-4xl font-black text-foreground leading-none">
+                {(totalWater / 1000).toFixed(1)}
+              </span>
+              <span className="text-xs font-bold text-muted-foreground">
+                / {((profile?.waterGoal || 2000) / 1000).toFixed(1)}L
+              </span>
+            </div>
+            {profile?.waterGoal && (
+              <div className="h-1.5 bg-muted rounded-full overflow-hidden mt-2">
+                <div
+                  className="h-full bg-blue-500 rounded-full transition-all duration-500"
+                  style={{
+                    width: `${Math.min(
+                      100,
+                      (totalWater / profile.waterGoal) * 100
+                    )}%`,
+                  }}
+                />
               </div>
-              <div className="flex items-baseline gap-1">
-                <span className="text-4xl font-black text-foreground leading-none">
-                  {(totalWater / 1000).toFixed(1)}
-                </span>
-                <span className="text-xs font-bold text-muted-foreground">
-                  / {((profile?.waterGoal || 2000) / 1000).toFixed(1)}L
-                </span>
-              </div>
-              {profile?.waterGoal && (
-                <div className="h-1.5 bg-muted rounded-full overflow-hidden mt-2">
-                  <div
-                    className="h-full bg-blue-500 rounded-full transition-all duration-500"
-                    style={{
-                      width: `${Math.min(
-                        100,
-                        (totalWater / profile.waterGoal) * 100
-                      )}%`,
-                    }}
-                  />
-                </div>
-              )}
-            </Link>
-            <QuickWaterButtons presets={[250, 500]} variant="compact" />
-          </div>
+            )}
+            <div className="text-[10px] font-black mt-2 text-muted-foreground uppercase tracking-wider">
+              {profile?.waterGoal ? "Meta diária" : "Registrado hoje"}
+            </div>
+          </Link>
 
           <Link
             href="/log/steps"
@@ -438,24 +588,36 @@ export default async function DashboardPage() {
                 <span className="text-[10px] font-black uppercase tracking-widest">
                   Passos
                 </span>
+                {usingGarminSteps && (
+                  <span className="text-[9px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded-md bg-sky-500/15 text-sky-400">
+                    Garmin
+                  </span>
+                )}
               </div>
               <span className="text-[10px] font-black text-muted-foreground">
-                {Math.min(100, Math.round((totalSteps / STEPS_GOAL) * 100))}%
+                {Math.min(100, Math.round((totalSteps / stepsGoal) * 100))}%
               </span>
             </div>
-            <div className="flex items-end space-x-1">
-              <span className="text-4xl font-black text-foreground leading-none">
-                {totalSteps.toLocaleString("pt-BR")}
-              </span>
-              <span className="text-sm font-bold text-muted-foreground mb-1 ml-2">
-                de {STEPS_GOAL.toLocaleString("pt-BR")} passos
-              </span>
+            <div className="flex items-baseline justify-between gap-2">
+              <div className="flex items-end space-x-1">
+                <span className="text-4xl font-black text-foreground leading-none">
+                  {totalSteps.toLocaleString("pt-BR")}
+                </span>
+                <span className="text-sm font-bold text-muted-foreground mb-1 ml-2">
+                  de {stepsGoal.toLocaleString("pt-BR")}
+                </span>
+              </div>
+              {todayHealth?.distanceMeters ? (
+                <span className="text-xs font-bold text-muted-foreground">
+                  {(todayHealth.distanceMeters / 1000).toFixed(1)} km
+                </span>
+              ) : null}
             </div>
             <div className="h-1.5 bg-muted rounded-full overflow-hidden mt-3">
               <div
                 className="h-full bg-purple-500 rounded-full transition-all duration-500"
                 style={{
-                  width: `${Math.min(100, (totalSteps / STEPS_GOAL) * 100)}%`,
+                  width: `${Math.min(100, (totalSteps / stepsGoal) * 100)}%`,
                 }}
               />
             </div>
