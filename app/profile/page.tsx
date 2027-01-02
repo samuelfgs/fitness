@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { getProfile, updateProfile } from "@/app/actions/profile";
 import { getGarminConnectionStatus } from "@/app/actions/garmin";
 import { GarminSettingsCard } from "@/components/GarminSettingsCard";
+import DesiredWeightInput from "@/components/DesiredWeightInput";
 import BottomNav from "@/components/BottomNav";
 import {
   ArrowLeft,
@@ -11,17 +12,24 @@ import {
   CheckCircle2,
   Droplets,
   Ruler,
-  Target,
+  Scale,
   TrendingUp,
   Utensils,
 } from "lucide-react";
 import Link from "next/link";
+import { cookies } from "next/headers";
 import { Input } from "@/components/ui/Input";
 import { Label } from "@/components/ui/Label";
 import { SubmitButton } from "@/components/SubmitButton";
 import { db } from "@/lib/db";
 import { weightMeasurements } from "@/lib/db/schema";
 import { desc, eq } from "drizzle-orm";
+import {
+  WEIGHT_INPUT_UNIT_COOKIE,
+  WEIGHT_UNIT_COOKIE,
+  getValidWeightInputUnit,
+  weightToGrams,
+} from "@/lib/weight";
 
 interface ProfilePageProps {
   searchParams: Promise<{ saved?: string }>;
@@ -37,6 +45,11 @@ export default async function ProfilePage({ searchParams }: ProfilePageProps) {
   if (!user) {
     return redirect("/");
   }
+
+  const cookieStore = await cookies();
+  const initialWeightUnit = getValidWeightInputUnit(
+    cookieStore.get(WEIGHT_UNIT_COOKIE)?.value
+  );
 
   const [profile, latestWeightEntry, garminStatus] = await Promise.all([
     getProfile(),
@@ -61,9 +74,21 @@ export default async function ProfilePage({ searchParams }: ProfilePageProps) {
     const height = formData.get("height")
       ? parseInt(formData.get("height") as string, 10)
       : undefined;
-    const desiredWeightKg = formData.get("desiredWeight")
-      ? parseFloat(formData.get("desiredWeight") as string)
-      : undefined;
+    const desiredWeightRaw = formData.get("desiredWeight");
+    const desiredWeightUnit = getValidWeightInputUnit(
+      formData.get("desiredWeightUnit") as string | null
+    );
+    const parsedDesiredWeight =
+      typeof desiredWeightRaw === "string" && desiredWeightRaw.trim() !== ""
+        ? parseFloat(desiredWeightRaw.trim().replace(",", "."))
+        : NaN;
+    const desiredWeight =
+      Number.isFinite(parsedDesiredWeight) && parsedDesiredWeight > 0
+        ? weightToGrams(parsedDesiredWeight, desiredWeightUnit)
+        : undefined;
+    const weightUnit = getValidWeightInputUnit(
+      formData.get("weightUnit") as string | null
+    );
     const weightReference = formData.get("weightReference") as
       | string
       | undefined;
@@ -74,12 +99,22 @@ export default async function ProfilePage({ searchParams }: ProfilePageProps) {
       ? parseInt(formData.get("waterGoal") as string, 10)
       : undefined;
 
+    const actionCookies = await cookies();
+    actionCookies.set(WEIGHT_UNIT_COOKIE, weightUnit, {
+      path: "/",
+      maxAge: 31536000,
+      sameSite: "lax",
+    });
+    actionCookies.set(WEIGHT_INPUT_UNIT_COOKIE, weightUnit, {
+      path: "/",
+      maxAge: 31536000,
+      sameSite: "lax",
+    });
+
     await updateProfile({
       age,
       height,
-      desiredWeight: desiredWeightKg
-        ? Math.round(desiredWeightKg * 1000)
-        : undefined,
+      desiredWeight,
       weightReference,
       kcalGoal,
       waterGoal,
@@ -146,25 +181,31 @@ export default async function ProfilePage({ searchParams }: ProfilePageProps) {
                 />
               </div>
 
+              <DesiredWeightInput
+                initialGrams={profile?.desiredWeight ?? null}
+                initialUnit={initialWeightUnit}
+              />
+
               <div className="space-y-2">
                 <Label
-                  htmlFor="desiredWeight"
+                  htmlFor="weightUnit"
                   className="flex items-center space-x-2"
                 >
-                  <Target size={16} className="text-primary" />
-                  <span>Peso Desejado (kg)</span>
+                  <Scale size={16} className="text-primary" />
+                  <span>Unidade de Peso</span>
                 </Label>
-                <Input
-                  id="desiredWeight"
-                  name="desiredWeight"
-                  type="number"
-                  step="0.1"
-                  placeholder="Ex: 75.0"
-                  defaultValue={
-                    profile?.desiredWeight ? profile.desiredWeight / 1000 : ""
-                  }
-                  className="bg-background/50 border-border rounded-xl h-12"
-                />
+                <select
+                  id="weightUnit"
+                  name="weightUnit"
+                  defaultValue={initialWeightUnit}
+                  className="w-full bg-background/50 border border-border rounded-xl h-12 px-3 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20"
+                >
+                  <option value="kg">Quilogramas (kg)</option>
+                  <option value="lbs">Libras (lbs)</option>
+                </select>
+                <p className="text-[10px] text-muted-foreground font-bold px-1 italic">
+                  Usada no Dashboard e como padrão ao registrar peso.
+                </p>
               </div>
 
               <div className="space-y-2">

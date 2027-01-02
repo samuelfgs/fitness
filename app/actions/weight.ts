@@ -12,6 +12,12 @@ import {
   getValidTimezone,
   localDateTimeToUTC,
 } from "@/lib/utils";
+import {
+  WEIGHT_INPUT_UNIT_COOKIE,
+  getValidWeightInputUnit,
+  gramsToKg,
+  weightToGrams,
+} from "@/lib/weight";
 
 export async function logWeight(formData: FormData) {
   const supabase = await createClient();
@@ -24,15 +30,25 @@ export async function logWeight(formData: FormData) {
   }
 
   const weightRaw = formData.get("weight");
-  if (!weightRaw) return;
+  if (!weightRaw || typeof weightRaw !== "string") return;
 
-  const weightInKg = parseFloat(weightRaw as string);
-  if (!Number.isFinite(weightInKg) || weightInKg <= 0 || weightInKg > 400) {
+  const unit = getValidWeightInputUnit(formData.get("unit") as string | null);
+  const normalizedWeightRaw = weightRaw.trim().replace(",", ".");
+  const weightValue = parseFloat(normalizedWeightRaw);
+  const weightInGrams = weightToGrams(weightValue, unit);
+  const weightInKg = gramsToKg(weightInGrams);
+
+  if (!Number.isFinite(weightValue) || weightInKg <= 0 || weightInKg > 400) {
     throw new Error("Peso inválido.");
   }
-  const weightInGrams = Math.round(weightInKg * 1000);
 
   const cookieStore = await cookies();
+  cookieStore.set(WEIGHT_INPUT_UNIT_COOKIE, unit, {
+    path: "/",
+    maxAge: 31536000,
+    sameSite: "lax",
+  });
+
   const timezone = getValidTimezone(cookieStore.get("user-timezone")?.value);
   const dateRaw = formData.get("date");
   const todayKey = formatDateKey(new Date(), timezone);

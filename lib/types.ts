@@ -29,6 +29,7 @@ export interface Activity {
 export interface WeightEntry {
   id: string;
   weight: number;
+  weightGrams?: number;
   date: string; // ISO String
 }
 

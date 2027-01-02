@@ -31,6 +31,12 @@ import {
 import ActivityCard from "@/components/ActivityCard";
 import { UserAvatar } from "@/components/UserAvatar";
 import { DEFAULT_TIMEZONE, formatDateKey } from "@/lib/utils";
+import {
+  type WeightDisplayUnit,
+  DEFAULT_WEIGHT_DISPLAY_UNIT,
+  formatWeightValue,
+  formatWeightWithUnit,
+} from "@/lib/weight";
 
 interface CalendarViewProps {
   initialActivities: Activity[];
@@ -39,6 +45,7 @@ interface CalendarViewProps {
   initialWater: WaterLogEntry[];
   initialSteps: StepsLogEntry[];
   timezone?: string;
+  weightDisplayUnit?: WeightDisplayUnit;
   userAvatar?: string | null;
   userName?: string;
 }
@@ -50,6 +57,7 @@ export default function CalendarView({
   initialWater,
   initialSteps,
   timezone = DEFAULT_TIMEZONE,
+  weightDisplayUnit = DEFAULT_WEIGHT_DISPLAY_UNIT,
   userAvatar,
   userName,
 }: CalendarViewProps) {
@@ -334,20 +342,44 @@ export default function CalendarView({
           </div>
         )}
 
-        {selectedWeight && (
-          <div className="bg-card p-6 rounded-3xl flex justify-between items-center border border-border shadow-sm">
-            <div className="flex items-center gap-3">
-              <div className="p-2 bg-emerald-500/10 rounded-xl text-emerald-500">
-                <Scale size={20} />
+        {selectedWeight && (() => {
+          const grams =
+            selectedWeight.weightGrams ??
+            Math.round(selectedWeight.weight * 1000);
+          return (
+            <div className="bg-card p-6 rounded-3xl flex justify-between items-center border border-border shadow-sm">
+              <div className="flex items-center gap-3">
+                <div className="p-2 bg-emerald-500/10 rounded-xl text-emerald-500">
+                  <Scale size={20} />
+                </div>
+                <span className="font-bold text-foreground">Peso Corporal</span>
               </div>
-              <span className="font-bold text-foreground">Peso Corporal</span>
+              {weightDisplayUnit === "both" ? (
+                <div className="text-right leading-tight">
+                  <div className="font-black text-2xl text-foreground">
+                    {formatWeightValue(grams, "kg", 2, true)}{" "}
+                    <span className="text-sm text-muted-foreground">kg</span>
+                  </div>
+                  <div className="text-xs font-black text-muted-foreground">
+                    {formatWeightWithUnit(grams, "lbs", 1, true)}
+                  </div>
+                </div>
+              ) : (
+                <span className="font-black text-2xl text-foreground">
+                  {formatWeightValue(
+                    grams,
+                    weightDisplayUnit,
+                    weightDisplayUnit === "kg" ? 2 : 1,
+                    true
+                  )}{" "}
+                  <span className="text-sm text-muted-foreground">
+                    {weightDisplayUnit}
+                  </span>
+                </span>
+              )}
             </div>
-            <span className="font-black text-2xl text-foreground">
-              {selectedWeight.weight}{" "}
-              <span className="text-sm text-muted-foreground">kg</span>
-            </span>
-          </div>
-        )}
+          );
+        })()}
 
         <div className="space-y-3">
           {selectedActivities.map((a) => (

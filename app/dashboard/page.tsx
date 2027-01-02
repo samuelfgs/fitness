@@ -34,6 +34,13 @@ import { desc, eq, and, gte, lte, asc } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import { formatDateBR, getTodayRange, getValidTimezone } from "@/lib/utils";
+import {
+  WEIGHT_UNIT_COOKIE,
+  formatWeightDiff,
+  getValidWeightInputUnit,
+  gramsToKg,
+  gramsToLbs,
+} from "@/lib/weight";
 import { differenceInDays } from "date-fns";
 
 const DEFAULT_STEPS_GOAL = 10000;
@@ -176,6 +183,9 @@ export default async function DashboardPage() {
   const supabase = await createClient();
   const cookieStore = await cookies();
   const timezone = getValidTimezone(cookieStore.get("user-timezone")?.value);
+  const weightUnit = getValidWeightInputUnit(
+    cookieStore.get(WEIGHT_UNIT_COOKIE)?.value
+  );
 
   if (!supabase) {
     return redirect("/");
@@ -303,18 +313,23 @@ export default async function DashboardPage() {
     referenceWeight = latestWeights.length > 1 ? latestWeights[1].weight : null;
   }
 
-  const latestWeightKg = latestWeight ? latestWeight / 1000 : null;
-  const referenceWeightKg = referenceWeight ? referenceWeight / 1000 : null;
-  const weightDiff =
-    latestWeightKg && referenceWeightKg
-      ? latestWeightKg - referenceWeightKg
-      : 0;
+  const latestWeightKg = latestWeight != null ? gramsToKg(latestWeight) : null;
+  const latestWeightLbs =
+    latestWeight != null ? gramsToLbs(latestWeight) : null;
+  const displayWeightValue =
+    weightUnit === "lbs" ? latestWeightLbs : latestWeightKg;
+  const weightDiffGrams =
+    latestWeight != null && referenceWeight != null
+      ? latestWeight - referenceWeight
+      : null;
 
   const wantsToGain =
     profile?.desiredWeight != null &&
     latestWeight != null &&
     profile.desiredWeight > latestWeight;
-  const isDiffGood = wantsToGain ? weightDiff >= 0 : weightDiff <= 0;
+  const isDiffGood = wantsToGain
+    ? (weightDiffGrams ?? 0) >= 0
+    : (weightDiffGrams ?? 0) <= 0;
 
   const totalWater = todaysWaterLogs.reduce((acc, log) => acc + log.amount, 0);
   const manualSteps = todaysStepsLogs.length > 0 ? todaysStepsLogs[0].count : 0;
@@ -433,15 +448,21 @@ export default async function DashboardPage() {
               </span>
             </div>
             <div className="flex items-end space-x-1">
-              <span className="text-4xl font-black text-foreground leading-none">
-                {latestWeightKg?.toFixed(1) ?? "--"}
+              <span
+                className={`${
+                  displayWeightValue !== null && displayWeightValue >= 100
+                    ? "text-3xl"
+                    : "text-4xl"
+                } font-black text-foreground leading-none`}
+              >
+                {displayWeightValue?.toFixed(1) ?? "--"}
               </span>
               <span className="text-sm font-bold text-muted-foreground mb-1">
-                kg
+                {weightUnit}
               </span>
             </div>
             <div className="flex flex-wrap gap-1.5 mt-2">
-              {latestWeightKg && referenceWeightKg !== null && (
+              {latestWeight !== null && weightDiffGrams !== null && (
                 <div
                   className={`text-[10px] font-black inline-flex items-center px-2 py-1 rounded-lg ${
                     isDiffGood
@@ -449,8 +470,7 @@ export default async function DashboardPage() {
                       : "bg-red-500/10 text-red-500"
                   }`}
                 >
-                  {weightDiff > 0 ? "+" : ""}
-                  {weightDiff.toFixed(1)} kg
+                  {formatWeightDiff(weightDiffGrams, weightUnit, 1)}
                 </div>
               )}
               {bmi && (

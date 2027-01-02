@@ -45,6 +45,9 @@ export async function updateProfile(data: {
 
   revalidatePath("/dashboard");
   revalidatePath("/profile");
+  revalidatePath("/weight");
+  revalidatePath("/stats");
+  revalidatePath("/calendar");
 }
 
 export async function getProfile() {

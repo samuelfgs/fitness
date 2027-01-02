@@ -15,11 +15,23 @@ import {
   Cell,
 } from "recharts";
 import { addDaysToDateKey } from "@/lib/utils";
+import WeightUnitSelector from "@/components/WeightUnitSelector";
+import {
+  type WeightDisplayUnit,
+  DEFAULT_WEIGHT_DISPLAY_UNIT,
+  formatWeightDiff,
+  formatWeightWithUnit,
+  gramsToKg,
+  gramsToLbs,
+  kgToLbs,
+  setWeightDisplayUnitCookie,
+} from "@/lib/weight";
 
 interface WeightPoint {
   id: string;
   dateKey: string;
   weightKg: number;
+  weightGrams?: number;
 }
 
 interface ActivityPoint {
@@ -47,8 +59,10 @@ interface StatsChartsProps {
   activities: ActivityPoint[];
   foodByDay: FoodDayPoint[];
   waterByDay: WaterDayPoint[];
+  initialWeightUnit?: WeightDisplayUnit;
   goals: {
     desiredWeightKg: number | null;
+    desiredWeightGrams?: number | null;
     kcalGoal: number;
     waterGoal: number;
   };
@@ -71,14 +85,22 @@ export default function StatsCharts({
   activities,
   foodByDay,
   waterByDay,
+  initialWeightUnit = DEFAULT_WEIGHT_DISPLAY_UNIT,
   goals,
 }: StatsChartsProps) {
   const [range, setRange] = useState<RangeKey>(30);
+  const [weightUnit, setWeightUnit] =
+    useState<WeightDisplayUnit>(initialWeightUnit);
   const isClient = useSyncExternalStore(
     subscribeNoop,
     getClientSnapshot,
     getServerSnapshot
   );
+
+  const handleWeightUnitChange = (nextUnit: WeightDisplayUnit) => {
+    setWeightUnit(nextUnit);
+    setWeightDisplayUnitCookie(nextUnit);
+  };
 
   const cutoffKey = useMemo(
     () => addDaysToDateKey(todayKey, -(range - 1)),
@@ -99,12 +121,19 @@ export default function StatsCharts({
     return [...weights].sort((a, b) => a.dateKey.localeCompare(b.dateKey));
   }, [sortedWeights, weights]);
 
-  const weightChartData = displayWeights.map((w) => ({
-    date: shortLabel(w.dateKey),
-    weight: w.weightKg,
-  }));
+  const isLbsOnly = weightUnit === "lbs";
+  const isBoth = weightUnit === "both";
 
-  const weightDomain = useMemo(() => {
+  const weightChartData = displayWeights.map((w) => {
+    const grams = w.weightGrams ?? Math.round(w.weightKg * 1000);
+    return {
+      date: shortLabel(w.dateKey),
+      weightKg: gramsToKg(grams),
+      weightLbs: gramsToLbs(grams),
+    };
+  });
+
+  const weightDomainKg = useMemo<[number, number]>(() => {
     if (displayWeights.length === 0) return [60, 100];
     const vals = displayWeights.map((w) => w.weightKg);
     const min = Math.min(...vals);
@@ -112,10 +141,39 @@ export default function StatsCharts({
     return [Math.floor(min - 1.5), Math.ceil(max + 1.5)];
   }, [displayWeights]);
 
-  const weightDelta =
+  const weightDomainLbs = useMemo<[number, number]>(() => {
+    if (displayWeights.length === 0) return [132, 220];
+    const vals = displayWeights.map((w) =>
+      gramsToLbs(w.weightGrams ?? Math.round(w.weightKg * 1000))
+    );
+    const min = Math.min(...vals);
+    const max = Math.max(...vals);
+    return [Math.floor(min - 3), Math.ceil(max + 3)];
+  }, [displayWeights]);
+
+  const primaryWeightKey = isLbsOnly ? "weightLbs" : "weightKg";
+  const primaryWeightDomain: [number, number] = isLbsOnly
+    ? weightDomainLbs
+    : weightDomainKg;
+
+  const desiredWeightGrams =
+    goals.desiredWeightGrams ??
+    (goals.desiredWeightKg !== null
+      ? Math.round(goals.desiredWeightKg * 1000)
+      : null);
+  const desiredWeightPrimary =
+    desiredWeightGrams !== null
+      ? isLbsOnly
+        ? gramsToLbs(desiredWeightGrams)
+        : gramsToKg(desiredWeightGrams)
+      : null;
+
+  const weightDeltaGrams =
     displayWeights.length >= 2
-      ? displayWeights[displayWeights.length - 1].weightKg -
-        displayWeights[0].weightKg
+      ? (displayWeights[displayWeights.length - 1].weightGrams ??
+          Math.round(displayWeights[displayWeights.length - 1].weightKg * 1000)) -
+        (displayWeights[0].weightGrams ??
+          Math.round(displayWeights[0].weightKg * 1000))
       : null;
 
   const foodSeries = useMemo(() => {
@@ -212,11 +270,14 @@ export default function StatsCharts({
     };
   }, [activities, cutoffKey, range, todayKey]);
 
-  const latestWeight =
+  const latestWeightEntry =
     weights.length > 0
       ? [...weights].sort((a, b) => b.dateKey.localeCompare(a.dateKey))[0]
-          .weightKg
       : null;
+  const latestWeightGrams = latestWeightEntry
+    ? (latestWeightEntry.weightGrams ??
+      Math.round(latestWeightEntry.weightKg * 1000))
+    : null;
 
   return (
     <div className="space-y-6">
@@ -244,13 +305,27 @@ export default function StatsCharts({
           <p className="text-emerald-400 text-[10px] font-black uppercase tracking-widest">
             Peso Atual
           </p>
-          <p className="text-2xl font-black text-foreground mt-1">
-            {latestWeight !== null ? `${latestWeight.toFixed(1)} kg` : "--"}
-          </p>
-          {weightDelta !== null && (
+          {latestWeightGrams !== null ? (
+            weightUnit === "both" ? (
+              <div className="mt-1">
+                <p className="text-2xl font-black text-foreground leading-tight">
+                  {formatWeightWithUnit(latestWeightGrams, "kg", 1)}
+                </p>
+                <p className="text-xs font-black text-muted-foreground leading-tight">
+                  {formatWeightWithUnit(latestWeightGrams, "lbs", 1)}
+                </p>
+              </div>
+            ) : (
+              <p className="text-2xl font-black text-foreground mt-1">
+                {formatWeightWithUnit(latestWeightGrams, weightUnit, 1)}
+              </p>
+            )
+          ) : (
+            <p className="text-2xl font-black text-foreground mt-1">--</p>
+          )}
+          {weightDeltaGrams !== null && (
             <p className="text-[11px] font-bold text-muted-foreground mt-0.5">
-              {weightDelta > 0 ? "+" : ""}
-              {weightDelta.toFixed(1)} kg no período
+              {formatWeightDiff(weightDeltaGrams, weightUnit, 1)} no período
             </p>
           )}
         </div>
@@ -296,15 +371,24 @@ export default function StatsCharts({
 
       {/* Weight Chart */}
       <div className="bg-card p-6 rounded-[2rem] shadow-sm border border-border">
-        <div className="flex items-center justify-between mb-4">
+        <div className="flex items-center justify-between gap-2 mb-3">
           <h3 className="font-black text-foreground uppercase tracking-widest text-xs">
             Tendência de Peso
           </h3>
-          {sortedWeights.length < 2 && displayWeights.length >= 2 && (
-            <span className="text-[10px] font-bold text-muted-foreground">
-              Histórico completo
-            </span>
-          )}
+          <WeightUnitSelector
+            compact
+            value={weightUnit}
+            onChange={handleWeightUnitChange}
+          />
+        </div>
+        {sortedWeights.length < 2 && displayWeights.length >= 2 && (
+          <p className="text-[10px] font-bold text-muted-foreground mb-2">
+            Histórico completo
+          </p>
+        )}
+        <div className="flex items-center justify-between text-[10px] font-black uppercase tracking-wider text-muted-foreground px-1 mb-1">
+          <span>{isLbsOnly ? "lbs" : "kg"}</span>
+          <span>{isBoth ? "lbs" : ""}</span>
         </div>
         <div className="h-56 w-full outline-none focus:outline-none [&_*]:outline-none">
           {!isClient ? (
@@ -313,7 +397,12 @@ export default function StatsCharts({
             <ResponsiveContainer width="100%" height="100%" minWidth={0}>
               <AreaChart
                 data={weightChartData}
-                margin={{ top: 10, right: 8, left: -20, bottom: 0 }}
+                margin={{
+                  top: 10,
+                  right: isBoth ? -12 : 8,
+                  left: -20,
+                  bottom: 0,
+                }}
                 style={{ outline: "none" }}
               >
                 <CartesianGrid
@@ -334,11 +423,27 @@ export default function StatsCharts({
                   tick={{ fontSize: 10, fill: "#a1a1aa", fontWeight: "bold" }}
                 />
                 <YAxis
-                  domain={weightDomain}
+                  yAxisId="primary"
+                  domain={primaryWeightDomain}
                   axisLine={false}
                   tickLine={false}
                   tick={{ fontSize: 10, fill: "#a1a1aa", fontWeight: "bold" }}
                 />
+                {isBoth && (
+                  <YAxis
+                    yAxisId="lbs"
+                    orientation="right"
+                    domain={[
+                      kgToLbs(weightDomainKg[0]),
+                      kgToLbs(weightDomainKg[1]),
+                    ]}
+                    axisLine={false}
+                    tickLine={false}
+                    tick={{ fontSize: 10, fill: "#a1a1aa", fontWeight: "bold" }}
+                    allowDecimals={false}
+                    tickFormatter={(v) => String(Math.round(Number(v)))}
+                  />
+                )}
                 <Tooltip
                   contentStyle={{
                     borderRadius: "16px",
@@ -348,20 +453,47 @@ export default function StatsCharts({
                   }}
                   itemStyle={{ color: "#22c55e", fontWeight: "bold" }}
                   labelStyle={{ color: "#fafafa" }}
-                  formatter={(value) => [`${Number(value).toFixed(2)} kg`, "Peso"]}
+                  formatter={(value) => {
+                    const num = Number(value);
+                    if (weightUnit === "lbs") {
+                      return [`${num.toFixed(1)} lbs`, "Peso"];
+                    }
+                    if (weightUnit === "kg") {
+                      return [`${num.toFixed(2)} kg`, "Peso"];
+                    }
+                    return [
+                      `${num.toFixed(2)} kg • ${kgToLbs(num).toFixed(1)} lbs`,
+                      "Peso",
+                    ];
+                  }}
                 />
-                {goals.desiredWeightKg &&
-                  goals.desiredWeightKg >= weightDomain[0] &&
-                  goals.desiredWeightKg <= weightDomain[1] && (
+                {isBoth && (
+                  <Area
+                    yAxisId="lbs"
+                    type="monotone"
+                    dataKey="weightLbs"
+                    stroke="none"
+                    fill="none"
+                    dot={false}
+                    activeDot={false}
+                    tooltipType="none"
+                    isAnimationActive={false}
+                  />
+                )}
+                {desiredWeightPrimary !== null &&
+                  desiredWeightPrimary >= primaryWeightDomain[0] &&
+                  desiredWeightPrimary <= primaryWeightDomain[1] && (
                     <ReferenceLine
-                      y={goals.desiredWeightKg}
+                      yAxisId="primary"
+                      y={desiredWeightPrimary}
                       stroke="#eab308"
                       strokeDasharray="4 4"
                     />
                   )}
                 <Area
+                  yAxisId="primary"
                   type="monotone"
-                  dataKey="weight"
+                  dataKey={primaryWeightKey}
                   stroke="#22c55e"
                   strokeWidth={3}
                   fillOpacity={1}

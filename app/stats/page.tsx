@@ -16,11 +16,18 @@ import {
 } from "@/lib/db/schema";
 import { desc, eq } from "drizzle-orm";
 import { formatDateKey, getValidTimezone } from "@/lib/utils";
+import {
+  WEIGHT_DISPLAY_UNIT_COOKIE,
+  getValidWeightDisplayUnit,
+} from "@/lib/weight";
 
 export default async function StatsPage() {
   const supabase = await createClient();
   const cookieStore = await cookies();
   const timezone = getValidTimezone(cookieStore.get("user-timezone")?.value);
+  const weightDisplayUnit = getValidWeightDisplayUnit(
+    cookieStore.get(WEIGHT_DISPLAY_UNIT_COOKIE)?.value
+  );
 
   if (!supabase) {
     return redirect("/");
@@ -94,6 +101,7 @@ export default async function StatsPage() {
       id: w.id,
       dateKey: formatDateKey(w.date, timezone),
       weightKg: (w.weight ?? 0) / 1000,
+      weightGrams: w.weight ?? 0,
     }));
 
   const caloriesByDayMap = new Map<string, { calories: number; protein: number }>();
@@ -138,10 +146,12 @@ export default async function StatsPage() {
           activities={activitiesData}
           foodByDay={foodByDay}
           waterByDay={waterByDay}
+          initialWeightUnit={weightDisplayUnit}
           goals={{
             desiredWeightKg: profile?.desiredWeight
               ? profile.desiredWeight / 1000
               : null,
+            desiredWeightGrams: profile?.desiredWeight ?? null,
             kcalGoal: profile?.kcalGoal ?? 2000,
             waterGoal: profile?.waterGoal ?? 2000,
           }}
